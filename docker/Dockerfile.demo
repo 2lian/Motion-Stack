@@ -1,0 +1,36 @@
+# Motion Stack (IROS 2025) - pixi/RoboStack ROS 2 Jazzy environment, colcon build,
+# bundled pytest suite and a headless multi-limb synchronization demo.
+#
+# Build (from the repo root):
+#   docker build -f docker/Dockerfile.demo -t osrr/2lian__motion-stack:demo .
+#
+# Run the full demo (pytest + headless moonbot_zero simulation with rate-limited joints,
+# JointSyncer lerp vs unsafe comparison + IkSyncer circle), prints "[demo] RESULT: PASS|FAIL":
+#   docker run --rm --name osrr_motionstack -e ROS_DOMAIN_ID=119 osrr/2lian__motion-stack:demo
+#
+# Other entry points:
+#   docker run --rm osrr/2lian__motion-stack:demo pixi run -e jazzy pytest ./src/motion_stack/test/ -s
+#   docker run --rm -it -e ROS_DOMAIN_ID=119 osrr/2lian__motion-stack:demo bash   # then: pixi shell -e jazzy
+#   docker run --rm -e ROS_DOMAIN_ID=119 -e SLOW_LEG=2 -e SLOW_FACTOR=0.25 osrr/2lian__motion-stack:demo
+#
+# Notes: RViz / Isaac Sim are not used (isaac.docker needs licensed Isaac Sim).
+FROM ghcr.io/prefix-dev/pixi:0.59.0-noble
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates procps \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /ws
+# 1) resolve the locked conda/RoboStack environment (cached layer)
+COPY pixi.toml pixi.lock ./
+RUN ulimit -n "$(ulimit -Hn)"; ulimit -n; pixi install -e jazzy --frozen --concurrent-downloads 8 && (pixi clean cache -y || true)
+
+# 2) sources + colcon build (same task as the upstream CI)
+COPY . .
+RUN pixi run -e jazzy build 2>&1 | tail -n 30
+
+ENV RCUTILS_CONSOLE_OUTPUT_FORMAT="[{severity}] [{name}]: {message}" \
+    PYTHONUNBUFFERED=1 \
+    ROS_DOMAIN_ID=119
+CMD ["bash", "/ws/docker/demo/run_demo.bash"]
